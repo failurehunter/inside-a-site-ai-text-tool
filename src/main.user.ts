@@ -18,14 +18,15 @@ import { defaultConfig } from './config/default.config';
     defaultProvider: defaultConfig.defaultProvider,
     providers: defaultConfig.providers,
     cacheTTL: defaultConfig.cache.ttl,
-    apiKeys: {
-      gemini: GM_getValue('ias_api_key_gemini', ''),
-      deepseek: GM_getValue('ias_api_key_deepseek', ''),
-      qwen: GM_getValue('ias_api_key_qwen', ''),
-    },
   });
 
   const ui = new FloatingWindow();
+
+  ui.onSaveSettings((settings) => {
+    for (const [key, value] of Object.entries(settings)) {
+      GM_setValue(key, value);
+    }
+  });
 
   const handleTask = async (task: import('./core/TaskType').TaskType) => {
     const blocks = textApi.getVisibleBlocks();

@@ -16,6 +16,11 @@ const messages: Record<Locale, Record<string, string>> = {
     error: 'Ошибка',
     noText: 'Нет текста',
     cached: 'из кэша',
+    settings: 'Настройки',
+    save: 'Сохранить',
+    cancel: 'Отмена',
+    settingsSaved: 'Настройки сохранены',
+    apiKeyLabel: 'API ключ {provider}',
   },
   en: {
     translate: 'Translate',
@@ -32,6 +37,11 @@ const messages: Record<Locale, Record<string, string>> = {
     error: 'Error',
     noText: 'No text',
     cached: 'cached',
+    settings: 'Settings',
+    save: 'Save',
+    cancel: 'Cancel',
+    settingsSaved: 'Settings saved',
+    apiKeyLabel: '{provider} API key',
   },
 };
 

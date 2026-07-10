@@ -1,4 +1,5 @@
 import { BaseProvider } from '../BaseProvider';
+import { RateLimitError } from '../RateLimitError';
 import type { NormalizedTextObject, ResultObject, TaskType } from '../../core';
 
 export class GeminiProvider extends BaseProvider {
@@ -10,14 +11,42 @@ export class GeminiProvider extends BaseProvider {
     const prompt = this.buildPrompt(task, textObject.text);
     const raw = await this.apiRequest({
       contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: this.generationConfig(task),
     });
     return {
       taskType: task,
-      output: this.parseResponse(raw),
+      output: this.validateAndParse(raw),
       sourceId: textObject.id,
       provider: 'gemini',
       cached: false,
     };
+  }
+
+  private generationConfig(task: TaskType): Record<string, number> {
+    const deterministic: TaskType[] = ['translate', 'normalize'];
+    const brief: TaskType[] = ['keywords', 'semanticTags'];
+    return {
+      temperature: deterministic.includes(task) ? 0.1 : 0.7,
+      maxOutputTokens: brief.includes(task) ? 100 : 1024,
+    };
+  }
+
+  private validateAndParse(raw: string): string {
+    const json = JSON.parse(raw);
+    if (!json.candidates?.length) {
+      const reason = json.promptFeedback?.blockReason ?? 'unknown';
+      throw new Error(`Content blocked by Gemini: ${reason}`);
+    }
+    const c = json.candidates[0];
+    if (c.finishReason && c.finishReason !== 'STOP') {
+      const reasons: Record<string, string> = {
+        SAFETY: 'Blocked by safety filter',
+        RECITATION: 'Blocked by recitation filter',
+        MAX_TOKENS: 'Response truncated (max tokens)',
+      };
+      throw new Error(`Gemini: ${reasons[c.finishReason] ?? c.finishReason}`);
+    }
+    return c.content?.parts?.[0]?.text?.trim() ?? raw;
   }
 
   protected buildPrompt(task: TaskType, text: string): string {
@@ -31,20 +60,15 @@ export class GeminiProvider extends BaseProvider {
     return instructions[task] ?? text;
   }
 
-  protected parseResponse(raw: string): string {
-    try {
-      const json = JSON.parse(raw);
-      return json.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? raw;
-    } catch {
-      return raw.trim();
-    }
+  protected parseResponse(_raw: string): string {
+    throw new Error('Use validateAndParse instead');
   }
 
   protected getApiUrl(): string {
-    return `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent?key=${this.apiKey}`;
+    return `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent`;
   }
 
   protected getAuthHeaders(): Record<string, string> {
-    return {};
+    return { 'X-goog-api-key': this.apiKey };
   }
 }

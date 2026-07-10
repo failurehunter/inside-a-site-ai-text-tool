@@ -2,15 +2,7 @@ export const defaultConfig = {
   defaultProvider: 'gemini',
   providers: {
     gemini: {
-      model: 'gemini-2.0-flash-lite',
-      timeout: 30000,
-    },
-    deepseek: {
-      model: 'deepseek-chat',
-      timeout: 30000,
-    },
-    qwen: {
-      model: 'qwen-plus',
+      model: 'gemini-3.1-flash-lite',
       timeout: 30000,
     },
   },

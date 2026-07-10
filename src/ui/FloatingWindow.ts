@@ -35,6 +35,13 @@ const STYLES = `
 #ias-body.error { color: #dc2626; }
 #ias-text { white-space: pre-wrap; word-break: break-word; margin: 0 0 12px; }
 #ias-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+#ias-settings { display: none; }
+#ias-settings.open { display: block; }
+#ias-settings label { display: block; margin-bottom: 8px; font-size: 12px; color: var(--ias-muted); }
+#ias-settings input { width: 100%; padding: 6px 8px; border: 1px solid #d0d0d0; border-radius: 4px; font: 13px monospace; box-sizing: border-box; margin-top: 2px; }
+#ias-settings .ias-save-btn { background: var(--ias-primary); color: #fff; border: none; padding: 6px 14px; border-radius: 4px; cursor: pointer; font-size: 12px; margin-right: 6px; }
+#ias-settings .ias-cancel-btn { background: transparent; color: var(--ias-muted); border: 1px solid #d0d0d0; padding: 6px 14px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+#ias-settings .ias-settings-msg { font-size: 12px; margin-top: 6px; color: #16a34a; }
 .ias-action {
   padding: 4px 10px; border: 1px solid var(--ias-primary); border-radius: 4px;
   background: transparent; color: var(--ias-primary); cursor: pointer;
@@ -52,6 +59,16 @@ interface ActionHandler {
   (task: TaskType): void;
 }
 
+interface SettingsSaveHandler {
+  (settings: Record<string, string>): void;
+}
+
+const SETTINGS_PROVIDERS = [
+  { key: 'ias_api_key_gemini', name: 'Gemini' },
+  { key: 'ias_api_key_deepseek', name: 'DeepSeek' },
+  { key: 'ias_api_key_qwen', name: 'Qwen' },
+];
+
 export class FloatingWindow {
   private container: HTMLDivElement;
   private body: HTMLDivElement;
@@ -59,8 +76,13 @@ export class FloatingWindow {
   private cacheBadge: HTMLSpanElement;
   private locale: Locale;
   private actionHandler: ActionHandler | null = null;
+  private settingsSaveHandler: SettingsSaveHandler | null = null;
   private isPinned = false;
   private isCollapsed = false;
+  private settingsEl: HTMLDivElement;
+  private settingsInputs: Record<string, HTMLInputElement> = {};
+  private settingsMsg: HTMLDivElement;
+  private actionsEl: HTMLDivElement;
 
   constructor() {
     this.locale = detectLocale();
@@ -76,17 +98,18 @@ export class FloatingWindow {
     title.id = 'ias-title';
     title.textContent = 'AI Summarizer';
 
+    const settingsBtn = this.btn('⚙', 'settings', () => this.toggleSettings());
     const pinBtn = this.btn('📌', 'pin', () => this.togglePin());
     const collapseBtn = this.btn('−', 'collapse', () => this.toggleCollapse());
     const closeBtn = this.btn('✕', 'close', () => this.hide());
 
-    header.append(title, pinBtn, collapseBtn, closeBtn);
+    header.append(title, settingsBtn, pinBtn, collapseBtn, closeBtn);
 
     this.body = document.createElement('div');
     this.body.id = 'ias-body';
 
-    const actions = document.createElement('div');
-    actions.id = 'ias-actions';
+    this.actionsEl = document.createElement('div');
+    this.actionsEl.id = 'ias-actions';
 
     const tasks: TaskType[] = ['translate', 'summarize', 'keywords', 'semanticTags', 'normalize'];
     for (const task of tasks) {
@@ -95,8 +118,39 @@ export class FloatingWindow {
       btn.textContent = t(task, this.locale);
       btn.dataset.task = task;
       btn.addEventListener('click', () => this.actionHandler?.(task));
-      actions.appendChild(btn);
+      this.actionsEl.appendChild(btn);
     }
+
+    this.settingsEl = document.createElement('div');
+    this.settingsEl.id = 'ias-settings';
+
+    for (const p of SETTINGS_PROVIDERS) {
+      const label = document.createElement('label');
+      label.textContent = t('apiKeyLabel', this.locale).replace('{provider}', p.name);
+      const input = document.createElement('input');
+      input.type = 'password';
+      input.placeholder = `sk-${p.name.toLowerCase()}...`;
+      input.value = GM_getValue(p.key, '');
+      this.settingsInputs[p.key] = input;
+      label.appendChild(input);
+      this.settingsEl.appendChild(label);
+    }
+
+    const saveBtn = document.createElement('button');
+    saveBtn.className = 'ias-save-btn';
+    saveBtn.textContent = t('save', this.locale);
+    saveBtn.addEventListener('click', () => this.saveSettings());
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'ias-cancel-btn';
+    cancelBtn.textContent = t('cancel', this.locale);
+    cancelBtn.addEventListener('click', () => this.toggleSettings());
+
+    this.settingsMsg = document.createElement('div');
+    this.settingsMsg.className = 'ias-settings-msg';
+    this.settingsMsg.style.display = 'none';
+
+    this.settingsEl.append(saveBtn, cancelBtn, this.settingsMsg);
 
     this.cacheBadge = document.createElement('span');
     this.cacheBadge.id = 'ias-cache-badge';
@@ -104,7 +158,7 @@ export class FloatingWindow {
     this.textArea = document.createElement('div');
     this.textArea.id = 'ias-text';
 
-    this.body.append(actions, this.textArea, this.cacheBadge);
+    this.body.append(this.actionsEl, this.settingsEl, this.textArea, this.cacheBadge);
     this.container.append(header, this.body);
     document.body.appendChild(this.container);
 
@@ -113,6 +167,10 @@ export class FloatingWindow {
 
   onAction(handler: ActionHandler): void {
     this.actionHandler = handler;
+  }
+
+  onSaveSettings(handler: SettingsSaveHandler): void {
+    this.settingsSaveHandler = handler;
   }
 
   show(result: ResultObject): void {
@@ -146,6 +204,25 @@ export class FloatingWindow {
     style?.remove();
   }
 
+  private toggleSettings(): void {
+    const open = this.settingsEl.classList.toggle('open');
+    this.actionsEl.style.display = open ? 'none' : '';
+    this.textArea.style.display = open ? 'none' : '';
+    this.cacheBadge.style.display = open ? 'none' : '';
+    this.settingsMsg.style.display = 'none';
+  }
+
+  private saveSettings(): void {
+    const settings: Record<string, string> = {};
+    for (const p of SETTINGS_PROVIDERS) {
+      settings[p.key] = this.settingsInputs[p.key].value;
+    }
+    this.settingsSaveHandler?.(settings);
+    this.settingsMsg.textContent = t('settingsSaved', this.locale);
+    this.settingsMsg.style.display = 'block';
+    setTimeout(() => this.toggleSettings(), 1000);
+  }
+
   private togglePin(): void {
     this.isPinned = !this.isPinned;
   }
@@ -155,11 +232,11 @@ export class FloatingWindow {
     this.body.style.display = this.isCollapsed ? 'none' : 'block';
   }
 
-  private btn(text: string, title: string, onClick: () => void): HTMLButtonElement {
+  private btn(text: string, titleKey: string, onClick: () => void): HTMLButtonElement {
     const b = document.createElement('button');
     b.className = 'ias-btn';
     b.textContent = text;
-    b.title = t(title, this.locale);
+    b.title = t(titleKey, this.locale);
     b.addEventListener('click', onClick);
     return b;
   }

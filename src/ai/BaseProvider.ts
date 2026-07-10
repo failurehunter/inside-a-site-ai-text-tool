@@ -12,6 +12,10 @@ export abstract class BaseProvider implements AIProvider {
     this.apiKey = config.apiKey;
   }
 
+  setApiKey(key: string): void {
+    this.apiKey = key;
+  }
+
   abstract process(textObject: NormalizedTextObject, task: TaskType): Promise<ResultObject>;
 
   protected abstract buildPrompt(task: TaskType, text: string): string;
@@ -32,21 +36,14 @@ export abstract class BaseProvider implements AIProvider {
         timeout: this.timeout,
         onload: (resp) => {
           if (resp.status === 429) {
-            const retryAfter = parseInt(
-              this.parseHeader(resp.responseHeaders, 'retry-after') ?? '30', 10,
-            );
-            reject(new RateLimitError(this.constructor.name, retryAfter));
+            reject(this.parseRateLimit(resp.responseText));
             return;
           }
-          if (resp.status >= 500) {
-            reject(new Error(`${this.constructor.name} server error ${resp.status}`));
+          if (resp.status >= 400) {
+            reject(new Error(this.parseError(resp.responseText) ?? `${this.constructor.name} HTTP ${resp.status}`));
             return;
           }
-          if (resp.status >= 200 && resp.status < 300) {
-            resolve(resp.responseText);
-          } else {
-            reject(new Error(`${this.constructor.name} HTTP ${resp.status}`));
-          }
+          resolve(resp.responseText);
         },
         onerror: () => { if (!aborted.aborted) reject(new Error('Network error')); },
         ontimeout: () => { aborted.aborted = true; reject(new Error('Request timeout')); },
@@ -56,9 +53,21 @@ export abstract class BaseProvider implements AIProvider {
 
   protected abstract getAuthHeaders(): Record<string, string>;
 
-  protected parseHeader(headers: string, name: string): string | null {
-    const regex = new RegExp(`^${name}:\\s*(.+)`, 'im');
-    const match = headers.match(regex);
-    return match ? match[1].trim() : null;
+  protected parseError(body: string): string | null {
+    try { return JSON.parse(body).error?.message ?? null; }
+    catch { return null; }
+  }
+
+  private parseRateLimit(body: string): RateLimitError {
+    let retryAfter = 30;
+    try {
+      const json = JSON.parse(body);
+      const detail = json.error?.details?.find((d: { '@type'?: string }) => d['@type']?.includes('RetryInfo'));
+      if (detail?.retryDelay) {
+        const m = String(detail.retryDelay).match(/(\d+)s/);
+        if (m) retryAfter = parseInt(m[1]);
+      }
+    } catch {}
+    return new RateLimitError(this.constructor.name, retryAfter);
   }
 }
