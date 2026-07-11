@@ -53,6 +53,19 @@ const STYLES = `
   display: inline-block; font-size: 11px; color: var(--ias-muted);
   margin-left: 8px;
 }
+#ias-view-toggle { display: none; margin-bottom: 8px; }
+#ias-view-toggle.show { display: flex; gap: 0; }
+.ias-tab {
+  padding: 3px 10px; border: 1px solid var(--ias-primary); cursor: pointer;
+  font-size: 11px; background: transparent; color: var(--ias-muted);
+}
+.ias-tab:first-child { border-radius: 4px 0 0 4px; }
+.ias-tab:last-child { border-radius: 0 4px 4px 0; }
+.ias-tab.active { background: var(--ias-primary); color: #fff; }
+.ias-tab:hover:not(.active) { background: rgba(79,70,229,.08); }
+#ias-input-label {
+  font-size: 11px; color: var(--ias-muted); margin-bottom: 4px; display: none;
+}
 `;
 
 interface ActionHandler {
@@ -83,6 +96,13 @@ export class FloatingWindow {
   private settingsInputs: Record<string, HTMLInputElement> = {};
   private settingsMsg: HTMLDivElement;
   private actionsEl: HTMLDivElement;
+  private lastInputText = '';
+  private lastOutputText = '';
+  private showInputView = false;
+  private toggleBar: HTMLDivElement;
+  private inputLabel: HTMLDivElement;
+  private tabInput: HTMLSpanElement;
+  private tabOutput: HTMLSpanElement;
 
   constructor() {
     this.locale = detectLocale();
@@ -121,6 +141,24 @@ export class FloatingWindow {
       this.actionsEl.appendChild(btn);
     }
 
+    this.toggleBar = document.createElement('div');
+    this.toggleBar.id = 'ias-view-toggle';
+
+    this.tabInput = document.createElement('span');
+    this.tabInput.className = 'ias-tab';
+    this.tabInput.textContent = t('inputTab', this.locale);
+    this.tabInput.addEventListener('click', () => this.setView('input'));
+
+    this.tabOutput = document.createElement('span');
+    this.tabOutput.className = 'ias-tab active';
+    this.tabOutput.textContent = t('outputTab', this.locale);
+    this.tabOutput.addEventListener('click', () => this.setView('output'));
+
+    this.toggleBar.append(this.tabInput, this.tabOutput);
+
+    this.inputLabel = document.createElement('div');
+    this.inputLabel.id = 'ias-input-label';
+
     this.settingsEl = document.createElement('div');
     this.settingsEl.id = 'ias-settings';
 
@@ -158,7 +196,7 @@ export class FloatingWindow {
     this.textArea = document.createElement('div');
     this.textArea.id = 'ias-text';
 
-    this.body.append(this.actionsEl, this.settingsEl, this.textArea, this.cacheBadge);
+    this.body.append(this.actionsEl, this.settingsEl, this.toggleBar, this.inputLabel, this.textArea, this.cacheBadge);
     this.container.append(header, this.body);
     document.body.appendChild(this.container);
 
@@ -173,9 +211,12 @@ export class FloatingWindow {
     this.settingsSaveHandler = handler;
   }
 
-  show(result: ResultObject): void {
+  show(result: ResultObject, inputText?: string): void {
     this.body.classList.remove('loading', 'error');
-    this.textArea.textContent = result.output;
+    if (inputText !== undefined) this.lastInputText = inputText;
+    this.lastOutputText = result.output;
+    this.showInputView = false;
+    this.updateView(result);
     this.cacheBadge.textContent = result.cached ? `(${t('cached', this.locale)})` : '';
     this.container.style.display = 'block';
   }
@@ -204,9 +245,30 @@ export class FloatingWindow {
     style?.remove();
   }
 
+  private setView(view: 'input' | 'output'): void {
+    this.showInputView = view === 'input';
+    this.tabInput.classList.toggle('active', this.showInputView);
+    this.tabOutput.classList.toggle('active', !this.showInputView);
+    this.inputLabel.style.display = this.showInputView ? 'block' : 'none';
+    if (this.showInputView) {
+      this.inputLabel.textContent = `→ ${t('inputTab', this.locale)}`;
+      this.textArea.textContent = this.lastInputText;
+    } else {
+      this.textArea.textContent = this.lastOutputText;
+    }
+  }
+
+  private updateView(result: ResultObject): void {
+    const hasInput = this.lastInputText.length > 0;
+    this.toggleBar.classList.toggle('show', hasInput);
+    this.textArea.textContent = result.output;
+  }
+
   private toggleSettings(): void {
     const open = this.settingsEl.classList.toggle('open');
     this.actionsEl.style.display = open ? 'none' : '';
+    this.toggleBar.classList.toggle('show', !open);
+    this.inputLabel.style.display = 'none';
     this.textArea.style.display = open ? 'none' : '';
     this.cacheBadge.style.display = open ? 'none' : '';
     this.settingsMsg.style.display = 'none';

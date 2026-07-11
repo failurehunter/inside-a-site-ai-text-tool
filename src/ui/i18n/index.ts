@@ -21,6 +21,8 @@ const messages: Record<Locale, Record<string, string>> = {
     cancel: 'Отмена',
     settingsSaved: 'Настройки сохранены',
     apiKeyLabel: 'API ключ {provider}',
+    inputTab: 'Ввод',
+    outputTab: 'Вывод',
   },
   en: {
     translate: 'Translate',
@@ -42,6 +44,8 @@ const messages: Record<Locale, Record<string, string>> = {
     cancel: 'Cancel',
     settingsSaved: 'Settings saved',
     apiKeyLabel: '{provider} API key',
+    inputTab: 'Input',
+    outputTab: 'Output',
   },
 };
 
